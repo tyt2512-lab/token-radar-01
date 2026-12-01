@@ -142,3 +142,26 @@ tbody tr[data-selected="true"] { background: var(--accent-soft); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* Methodology and calibration section, below the board. */
+.methodology { max-width: 1320px; margin: 0 auto; padding: 0 var(--step-6) var(--step-7); display: grid; gap: var(--step-4); }
+.methodology h2 { font-size: 24px; padding-top: var(--step-5); border-top: 2px solid var(--ink); }
+.methodology h3 { margin-top: var(--step-2); }
+.methodology p { color: var(--muted); max-width: 72ch; }
+#methodology-explainer { display: grid; gap: var(--step-3); }
+#methodology-explainer .equation { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); padding: var(--step-4); }
+#calibration-table { display: grid; gap: var(--step-3); }
+#chain-distribution { display: grid; gap: var(--step-3); }
+.methodology-table tbody tr { cursor: default; }
+.methodology-table tbody tr:hover { background: transparent; }
+.chain-bars { display: grid; gap: var(--step-2); }
+.chain-row { display: grid; grid-template-columns: 180px minmax(120px, 1fr) auto; gap: var(--step-3); align-items: center; }
+.chain-name { font-weight: 600; }
+.chain-bar { height: 8px; border-radius: 4px; background: #e7e2d3; overflow: hidden; }
+.chain-bar i { display: block; height: 100%; background: var(--accent); }
+.chain-value { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.methodology .button { justify-self: start; }
+@media (max-width: 900px) {
+  .methodology { padding: 0 var(--step-4) var(--step-4); }
+  .chain-row { grid-template-columns: 120px minmax(80px, 1fr) auto; }
+}

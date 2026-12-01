@@ -192,6 +192,8 @@ export interface RadarData {
   live_size: number;
   rows: RadarRow[];
   live: LiveRow[];
+  calibration_summary: CalibrationSummaryRow[];
+  chain_stats: ChainStat[];
 }
 
 /** Why the snapshot is not one this model can score. */
@@ -543,6 +545,8 @@ export function buildRadar(
   const calibration = calibrate(snapshot, model);
   const board = buildBoard(snapshot, calibration, model);
   const live = liveRows(snapshot);
+  const calibration_summary = calibrationSummary(snapshot, calibration, board);
+  const chain_stats = chainDistribution(board);
   const watchlist = new Set(snapshot.watchlist);
   const early = board.filter((r) => !watchlist.has(r.slug)).length;
   const radar: RadarData = {
@@ -558,6 +562,8 @@ export function buildRadar(
     live_size: live.length,
     rows: board.map((r) => radarRow(r, watchlist.has(r.slug))),
     live,
+    calibration_summary,
+    chain_stats,
   };
   return { board, radar, calibration };
 }
@@ -628,4 +634,90 @@ export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null
 /** A compact data.js: the dashboard's whole dataset as one script, no fetch and no network. */
 export function dataScript(radar: RadarData): string {
   return `window.RADAR=${JSON.stringify(radar)};\n`;
+}
+
+/** One row of the methodology section's calibration table: a category's live-token peers,
+    the median multiple those peers imply, the multiple the board actually uses for the
+    category, how many board rows sit in the category, and whether the multiple fell back
+    to the global median because the category has too few peers to carry its own. */
+export interface CalibrationSummaryRow {
+  category: string;
+  peers: number;
+  median_multiple: number;
+  multiple_used: number;
+  board_rows: number;
+  fallback: boolean;
+}
+
+/**
+ * The calibration, spelled out for the dashboard's methodology section. Live-token
+ * protocols are grouped by category; a category keeps its own median only when it has
+ * at least `min_peers_for_category` peers, the same bar `calibrate` applies, and the table
+ * shows the peer count so a reader can see which multiples rest on many protocols and
+ * which rest on a handful. Categories with no live-token protocol at all have no row
+ * here and take the global median, as the explainer under the table says.
+ */
+export function calibrationSummary(
+  snapshot: Snapshot,
+  calibration: Calibration,
+  board: BoardRow[],
+  model: ModelConstants = MODEL,
+): CalibrationSummaryRow[] {
+  const ratios = new Map<string, number[]>();
+  for (const p of snapshot.protocols) {
+    if (p.mcap_usd === null || p.mcap_usd <= 0 || p.tvl_usd <= 0) continue;
+    const key = p.category ?? 'Other';
+    const list = ratios.get(key) ?? [];
+    list.push(p.mcap_usd / p.tvl_usd);
+    ratios.set(key, list);
+  }
+  const onBoard = new Map<string, number>();
+  for (const r of board) {
+    const key = r.category ?? 'Other';
+    onBoard.set(key, (onBoard.get(key) ?? 0) + 1);
+  }
+  const band = (n: number) => Math.max(model.multiple_floor, Math.min(model.multiple_cap, n));
+  const rows: CalibrationSummaryRow[] = [];
+  for (const [category, values] of ratios) {
+    const peers = values.length;
+    const own = peers >= model.min_peers_for_category;
+    rows.push({
+      category,
+      peers,
+      median_multiple: round4(band(median(values))),
+      multiple_used: own ? calibration.by_category[category] ?? calibration.global_multiple : calibration.global_multiple,
+      board_rows: onBoard.get(category) ?? 0,
+      fallback: !own,
+    });
+  }
+  rows.sort((a, b) => b.peers - a.peers || (a.category < b.category ? -1 : a.category > b.category ? 1 : 0));
+  return rows;
+}
+
+/** One bar of the methodology section's chain distribution: how many board rows run on
+    a chain first, and what share of the board that is. A row is counted once, under its
+    first chain, so the shares add to one hundred. */
+export interface ChainStat {
+  chain: string;
+  rows: number;
+  share_pct: number;
+}
+
+/** Where the board lives: the board's rows grouped by first chain, largest share first. */
+export function chainDistribution(board: BoardRow[]): ChainStat[] {
+  const counts = new Map<string, number>();
+  for (const r of board) {
+    const chain = r.chains.length > 0 ? r.chains[0]! : 'Unnamed chain';
+    counts.set(chain, (counts.get(chain) ?? 0) + 1);
+  }
+  const stats: ChainStat[] = [];
+  for (const [chain, rows] of counts) {
+    stats.push({
+      chain,
+      rows,
+      share_pct: board.length > 0 ? Math.round((rows / board.length) * 1000) / 10 : 0,
+    });
+  }
+  stats.sort((a, b) => b.rows - a.rows || (a.chain < b.chain ? -1 : a.chain > b.chain ? 1 : 0));
+  return stats;
 }

@@ -385,6 +385,155 @@
     }
   }
 
+  // The methodology section below the board. Its containers are the static <section> in
+  // index.html after <main>; this code fills them once from the calibration summary and
+  // the chain stats main.ts writes into data.js. Nothing here touches the board table,
+  // the filters or the detail drawer, so the three captured views above the fold do not
+  // move when the section is added.
+  function methodologyParagraphs() {
+    var summary = DATA.calibration_summary || [];
+    var calibrated = summary.filter(function (c) { return !c.fallback; });
+    var chains = DATA.chain_stats || [];
+    var topChain = chains.length > 0 ? chains[0] : null;
+    var missing = DATA.rows.filter(function (r) { return r.growth_missing; }).length;
+    var m = DATA.model;
+    return [
+      'The only number in the model that comes from the market is the base multiple. For every category with at least ' + m.min_peers_for_category + ' live-token protocols, the multiple is the median market cap over TVL of those peers in this same snapshot. The median is used instead of the mean so one outlier protocol cannot set the price of a whole category, and the multiple is clamped to ' + m.multiple_floor + ' to ' + m.multiple_cap + ' for the same reason.',
+      'The table below lists every category that has live-token peers: how many peers set its multiple, the median those peers produced, the multiple the board actually uses, and how many of the ' + DATA.board_size + ' board rows sit in the category. ' + calibrated.length + ' of ' + summary.length + ' categories have enough peers to carry their own multiple; the rest fall back to the global median of ' + DATA.calibration.global_multiple + ' and are marked as fallbacks. A category with no live-token protocol at all does not appear in the table and also uses the global median.',
+      'The chain bars show where the ' + DATA.board_size + ' ranked rows live. ' + (topChain ? 'The largest share sits on ' + topChain.chain + ', with ' + topChain.rows + ' rows (' + topChain.share_pct + '% of the board). ' : '') + 'A row is counted once, under its first chain, and the shares are rounded to one decimal. Concentration is a property of the snapshot, not a judgement: a chain that hosts more pre-token TVL simply contributes more candidates.',
+      'The board is a census, not a cut: the watchlist is the floor at $' + Math.round(DATA.floor_usd / 1e6) + 'M of TVL, and the early radar adds every other pre-token protocol that passes the same exclusion rules, however small. That is why the board holds ' + DATA.board_size + ' rows instead of a round hundred: the snapshot holds that many launch candidates and no more, and a round number would have meant inventing rows or dropping real ones.',
+      'What the model does not do: it never looks at a protocol name, it never uses a price or a forecast, and it never mixes live-token market caps into the ranking. The ' + DATA.live_size + ' live-token protocols are set aside and shown with the market\u2019s own values. ' + missing + ' of the ' + DATA.board_size + ' rows report no seven-day growth; those take growth 0 and a missing-data factor of ' + m.missing_growth_factor + ', flagged on the row. The CSV button exports exactly the rows the filters show, in the order the table shows them, so a reader can check the ranking in a spreadsheet.'
+    ];
+  }
+
+  function methodologyExample() {
+    var top = DATA.rows[0];
+    if (!top) return null;
+    var recomputed = impliedOf(top, DATA.model);
+    var pairs = [
+      ['Rank 1 protocol', top.name + ' (' + (top.category || 'Other') + ')'],
+      ['TVL', fmtUsd(top.tvl_usd)],
+      ['Base multiple', String(top.base_multiple)],
+      ['Growth multiplier', String(top.growth_multiplier)],
+      ['Maturity multiplier', String(top.maturity_multiplier)],
+      ['Chain multiplier', String(top.chain_multiplier)],
+      ['Implied value on the board', fmtUsd(top.implied_value_usd)],
+      ['Recomputed on this page', fmtUsd(recomputed)]
+    ];
+    var box = el('div', { class: 'equation' });
+    pairs.forEach(function (pair) {
+      box.appendChild(el('div', null, el('span', { text: pair[0] }), el('b', { class: 'num', text: pair[1] })));
+    });
+    return el('div', null,
+      el('h3', { text: 'Worked example: the top row' }),
+      box,
+      el('p', { class: 'sub', text: 'The page recomputes the top row from the same inputs and gets ' + fmtUsd(recomputed) + (recomputed === top.implied_value_usd ? ', matching the board. If those two numbers ever differed, the data would be stale.' : ', which differs from the board: the data would be stale.') })
+    );
+  }
+
+  function calibrationTable() {
+    var summary = (DATA.calibration_summary || []).slice().sort(function (a, b) { return b.peers - a.peers || (a.category < b.category ? -1 : a.category > b.category ? 1 : 0); });
+    var tbody = el('tbody');
+    summary.forEach(function (c) {
+      tbody.appendChild(el('tr', null,
+        el('td', null, el('b', { text: c.category })),
+        el('td', { class: 'num', text: String(c.peers) }),
+        el('td', { class: 'num', text: c.median_multiple.toFixed(4) }),
+        el('td', { class: 'num', text: c.multiple_used.toFixed(4) }),
+        el('td', { class: 'num', text: String(c.board_rows) }),
+        el('td', null, el('span', { class: c.fallback ? 'badge early' : 'badge watch', text: c.fallback ? 'Global fallback' : 'Calibrated' }))
+      ));
+    });
+    return el('div', { class: 'panel' },
+      el('div', { class: 'table-wrap' },
+        el('table', { class: 'methodology-table' },
+          el('caption', { class: 'sub', text: 'One row per category with live-token peers. The multiple used is the calibrated median where the category has enough peers, else the global median.' }),
+          el('thead', null, el('tr', null,
+            el('th', { scope: 'col', text: 'Category' }),
+            el('th', { scope: 'col', text: 'Live peers' }),
+            el('th', { scope: 'col', text: 'Median mcap / TVL' }),
+            el('th', { scope: 'col', text: 'Multiple used' }),
+            el('th', { scope: 'col', text: 'Board rows' }),
+            el('th', { scope: 'col', text: 'Source' })
+          )),
+          tbody
+        )
+      )
+    );
+  }
+
+  function chainBars() {
+    var stats = DATA.chain_stats || [];
+    var list = el('div', { class: 'chain-bars' });
+    stats.forEach(function (s) {
+      list.appendChild(el('div', { class: 'chain-row' },
+        el('span', { class: 'chain-name', text: s.chain }),
+        el('div', { class: 'chain-bar', 'aria-hidden': 'true' }, el('i', { style: 'width:' + Math.max(2, Math.round(s.share_pct)) + '%' })),
+        el('span', { class: 'chain-value num', text: s.rows + ' rows · ' + s.share_pct + '%' })
+      ));
+    });
+    return list;
+  }
+
+  function csvCell(value) {
+    if (value === null || value === undefined) return '';
+    var s = String(value);
+    if (s.indexOf(',') >= 0 || s.indexOf('"') >= 0 || s.indexOf('\n') >= 0) return '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+
+  function downloadBoardCsv() {
+    var list = sortedRows(rows());
+    var head = ['rank', 'name', 'slug', 'category', 'chains', 'tvl_usd', 'change_7d', 'age_days', 'implied_value_usd', 'base_multiple', 'watchlist'];
+    var lines = [head.join(',')];
+    list.forEach(function (r) {
+      lines.push([
+        r.rank,
+        csvCell(r.name),
+        r.slug,
+        csvCell(r.category || 'Other'),
+        csvCell((r.chains || []).join('; ')),
+        r.tvl_usd,
+        r.change_7d === null ? '' : r.change_7d,
+        r.age_days === null ? '' : r.age_days,
+        r.implied_value_usd,
+        r.base_multiple,
+        r.on_watchlist ? 'yes' : 'no'
+      ].join(','));
+    });
+    var blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'token-radar-board.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function fillMethodology() {
+    var explainer = document.getElementById('methodology-explainer');
+    if (!explainer || explainer.childNodes.length > 0) return;
+    methodologyParagraphs().forEach(function (text) {
+      explainer.appendChild(el('p', { text: text }));
+    });
+    var example = methodologyExample();
+    if (example) explainer.appendChild(example);
+    var tableHost = document.getElementById('calibration-table');
+    if (tableHost) {
+      tableHost.appendChild(el('h3', { text: 'Calibration by category' }));
+      tableHost.appendChild(calibrationTable());
+    }
+    var chainHost = document.getElementById('chain-distribution');
+    if (chainHost) {
+      chainHost.appendChild(el('h3', { text: 'Where the board lives, by chain' }));
+      chainHost.appendChild(chainBars());
+    }
+    var button = document.getElementById('download-csv');
+    if (button) button.addEventListener('click', downloadBoardCsv);
+  }
+
   function render() {
     app.textContent = '';
     var shell = el('div', { class: 'shell' });
@@ -401,6 +550,7 @@
 
   readHash();
   render();
+  fillMethodology();
   window.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && dialog.open) dialog.close();
   });

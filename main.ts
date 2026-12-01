@@ -54,6 +54,15 @@ if (issue !== null) {
 
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
+/** The methodology payload data.js carries for the dashboard's section below the board:
+    one summary row per category with live-token peers, and one share per chain on the board.
+    It is read-only for the ranking: the board is already built and checked above. */
+const methodologyRows = radar.calibration_summary.length;
+const methodologyChains = radar.chain_stats.length;
+if (methodologyRows === 0 || methodologyChains === 0) {
+  process.stderr.write('token radar: methodology section is empty: no calibrated category or chain on the board\n');
+  process.exit(1);
+}
 writeFileSync(join(out, 'data.js'), dataScript(radar));
 
 /** Copy one directory's regular files into `to`, skipping names that start with a dot. */
@@ -90,5 +99,6 @@ writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEX
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.live_size} live set aside)\n` +
     `token radar: calibration global multiple ${calibration.global_multiple}, ${Object.keys(calibration.by_category).length} categories calibrated\n` +
-    `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
+    `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n` +
+    `token radar: methodology in data.js: ${methodologyRows} calibrated categories, ${methodologyChains} chains, largest chain ${radar.chain_stats[0]?.chain ?? 'none'} at ${radar.chain_stats[0]?.share_pct ?? 0}% of rows\n`,
 );
